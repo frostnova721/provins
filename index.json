@@ -1,9 +1,8 @@
 [
-    {
-        "name": "ProviderName",
-        "version": "1.0.0",
-        "icon": "https://raw.githubusercontent.com/frostnova721/provins/master/lib/providers/path",
-        "identifier": "identifier",
-        "supportDownloads": true
-    }
+  {
+    "name": "AniZone (Eira)",
+    "identifier": "anizone",
+    "version": "1.0.0",
+    "supportDownloads": true
+  }
 ]

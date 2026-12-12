@@ -1,0 +1,6 @@
+[archive]
+name = "providers"
+incarnation = "1"
+
+[relics]
+provins = { path = ".." }

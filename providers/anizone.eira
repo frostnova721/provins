@@ -1,0 +1,135 @@
+tether provins.network;
+tether provins.html;
+tether provins.json;
+tether provins.models;
+
+bind base = "https://anizone.to/";
+
+spell providerName():: Text { release "AniZone (Eira)"; }
+
+spell pageData(document: Num, selector: Text, index: Num, field: Text):: Maybe<Text> {
+    mark missing: Maybe<Text>;
+    bind element = htmlQuery(document, selector);
+    fate element manifests {
+        bind children = htmlChildren(element!);
+        fate children.size() <= index { release missing; }
+        bind attrs = htmlAttributes(children[index]);
+        bind data = attrs["x-data"];
+        fate data manifests { release embeddedJson(data!, field); }
+    }
+    release missing;
+}
+
+spell link(value: Maybe<Text>):: Maybe<Text> {
+    mark result: Maybe<Text>;
+    fate value manifests {
+        fate value! != "" { result = resolveUrl(base, value!); }
+    }
+    release result;
+}
+
+long spell search(query: Text):: Deck<SearchResult> {
+    bind results: Deck<SearchResult> = [];
+    bind response = bide get(base + "anime?search=" + encodeQuery(query), vault {});
+    fate response.statusCode != 200 { release results; }
+    bind document = htmlParse(response.body);
+    bind data = pageData(document, "main", 1, "");
+    htmlRelease(document);
+    fate data manifests {
+        row ~~ jsonRows(data!) {
+            bind name = row["main_title"];
+            bind alias = link(row["url"]);
+            fate name manifests {
+                fate alias manifests {
+                    results[results.size()] = ~SearchResult with {
+                        name: name!, alias: alias!, imageUrl: link(row["cover"])
+                    };
+                }
+            }
+        }
+    }
+    release results;
+}
+
+spell episodeTitle(titles: Maybe<Text>):: Maybe<Text> {
+    mark result: Maybe<Text>;
+    fate titles manifests {
+        fate titles!.extract(0) == "[" { release jsonField(titles!, "0"); }
+        release jsonField(titles!, "1");
+    }
+    release result;
+}
+
+long spell getAnimeEpisodeLink(aliasId: Text, dub: Truth):: Deck<Episode> {
+    bind episodes: Deck<Episode> = [];
+    bind response = bide get(aliasId, vault {});
+    fate response.statusCode != 200 { release episodes; }
+    bind document = htmlParse(response.body);
+    bind data = pageData(document, "main", 0, "items");
+    htmlRelease(document);
+    fate data manifests {
+        row ~~ jsonRows(data!) {
+            bind url = link(row["url"]);
+            fate url manifests {
+                bind kind = row["type"];
+                mark filler = false;
+                fate kind manifests { filler = kind!.to_lower() == "filler"; }
+                mark metadata: Maybe<Text>;
+                episodes[episodes.size()] = ~Episode with {
+                    episodeLink: url!,
+                    episodeNumber: episodes.size() + 1,
+                    episodeTitle: episodeTitle(row["title_list"]),
+                    thumbnail: link(row["snapshot"]),
+                    hasDub: true, isFiller: filler, metadata: metadata
+                };
+            }
+        }
+    }
+    release episodes;
+}
+
+spell matches(value: Maybe<Text>, expected: Text):: Truth {
+    fate value manifests { release value! == expected; }
+    release false;
+}
+
+spell englishTrack(tracks: Maybe<Text>):: Vault<Text, Text> {
+    bind empty: Vault<Text, Text> = vault {};
+    fate tracks manifests {
+        track ~~ jsonRows(tracks!) {
+            fate matches(track["language"], "en") {
+                fate matches(track["default"], "true") { release track; }
+            }
+        }
+    }
+    release empty;
+}
+
+long spell getStreams(episodeId: Text, dub: Truth, metadata: Maybe<Text>):: Deck<VideoStream> {
+    bind streams: Deck<VideoStream> = [];
+    bind response = bide get(episodeId, vault {});
+    fate response.statusCode != 200 { release streams; }
+    bind document = htmlParse(response.body);
+    bind data = pageData(document, "div.mb-8", 0, "");
+    bind button = htmlQuery(document, "button.flex.gap-2.relative");
+    mark server = "Default";
+    fate button manifests { server = htmlText(button!).trim(); }
+    htmlRelease(document);
+    fate data manifests {
+        bind player = jsonObject(data!);
+        bind url = link(player["src"]);
+        fate url manifests {
+            bind track = englishTrack(player["subtitles"]);
+            streams[0] = ~VideoStream with {
+                quality: "multi-quality", url: url!, server: server, backup: false,
+                dub: dub, subtitle: link(track["file"]), subtitleFormat: track["format"], customHeaders: vault {}
+            };
+        }
+    }
+    release streams;
+}
+
+// Reuse the playback sources for downloads.
+long spell getDownloadSources(episodeId: Text, dub: Truth, metadata: Maybe<Text>):: Deck<VideoStream> {
+    release bide getStreams(episodeId, dub, metadata);
+}
