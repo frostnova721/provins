@@ -1,8 +1,12 @@
 [
   {
-    "name": "AniZone (Eira)",
+    "name": "AniZone",
     "identifier": "anizone",
-    "version": "1.0.0",
-    "supportDownloads": true
+    "version": "1.0.1",
+    "description": "AniZone offers a wide range of anime content, in multiple languages. It provides a user-friendly interface for streaming anime.",
+    "supportDownloads": true,
+    "supportsDub": true,
+    "lang": "en",
+    "minApiVersion": 1
   }
 ]

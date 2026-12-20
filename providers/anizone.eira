@@ -5,7 +5,7 @@ tether provins.models;
 
 bind base = "https://anizone.to/";
 
-spell providerName():: Text { release "AniZone (Eira)"; }
+spell providerName():: Text { release "AniZone"; }
 
 spell pageData(document: Num, selector: Text, index: Num, field: Text):: Maybe<Text> {
     mark missing: Maybe<Text>;
