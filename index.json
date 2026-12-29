@@ -8,5 +8,15 @@
     "supportsDub": true,
     "lang": "en",
     "minApiVersion": 1
+  },
+  {
+    "name": "AniPm",
+    "identifier": "anipm",
+    "version": "1.0.0",
+    "description": "Stream or download anime from AniPm with selectable video quality, English subtitles and dubbed audio where available.",
+    "supportDownloads": true,
+    "supportsDub": true,
+    "lang": "en",
+    "minApiVersion": 1
   }
 ]

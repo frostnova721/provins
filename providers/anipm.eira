@@ -1,0 +1,187 @@
+tether provins.network;
+tether provins.json;
+tether provins.models;
+
+bind site = "https://anipm.pk/";
+bind api = site + "api/anime/";
+bind headers = vault { "Accept": "application/json" };
+
+spell providerName():: Text { release "AniPm"; }
+
+spell matches(value: Maybe<Text>, expected: Text):: Truth {
+    fate value manifests { release value! == expected; }
+    release false;
+}
+
+spell image(path: Maybe<Text>):: Maybe<Text> {
+    mark result: Maybe<Text>;
+    fate path manifests {
+        fate !path!.is_empty() { result = resolveUrl(site, path!); }
+    }
+    release result;
+}
+
+spell whole(value: Maybe<Text>):: Num {
+    fate value manifests {
+        bind digits = value!;
+        fate digits.is_empty() { release -1; }
+        mark i = 0;
+        while i < digits.size() {
+            fate !"0123456789".contains(digits.extract(i)) { release -1; }
+            i = i + 1;
+        }
+        release parseNum(digits);
+    }
+    release -1;
+}
+
+long spell fetch(url: Text):: Vault<Text, Text> {
+    bind empty: Vault<Text, Text> = vault {};
+    bind response = bide get(url, headers);
+    fate response.statusCode != 200 { release empty; }
+    bind body = response.body.trim();
+    fate body.is_empty() { release empty; }
+    fate body.extract(0) != "{" { release empty; }
+    release jsonObject(body);
+}
+
+long spell search(query: Text):: Deck<SearchResult> {
+    bind results: Deck<SearchResult> = [];
+    bind seen: Vault<Text, Truth> = vault {};
+    fate query.trim().is_empty() { release results; }
+    bind data = bide fetch(api + "search?q=" + encodeQuery(query.trim()));
+    bind items = data["items"];
+    fate items manifests {
+        bind rows = jsonRows(items!);
+        mark index = 0;
+        while index < rows.size() {
+            bind row = rows[index];
+            index = index + 1;
+            // Playback uses the AniList ID, not the catalog's internal ID.
+            bind id = whole(row["anilistId"]);
+            fate id <= 0 { flow; }
+            bind alias = id.to_text();
+            fate seen.contains(alias) { flow; }
+            bind title = row["title"];
+            fate title manifests {
+                fate title!.trim().is_empty() { flow; }
+                seen[alias] = true;
+                results[results.size()] = ~SearchResult with {
+                    name: title!, alias: alias, imageUrl: image(row["poster"])
+                };
+            }
+        }
+    }
+    release results;
+}
+
+long spell getAnimeEpisodeLink(aliasId: Text, dub: Truth):: Deck<Episode> {
+    bind episodes: Deck<Episode> = [];
+    bind id = encodeQuery(aliasId);
+    bind data = bide fetch(api + "ani/" + id + "?routes=e4");
+    bind items = data["episodes"];
+    fate items manifests {
+        bind rows = jsonRows(items!);
+        mark index = 0;
+        while index < rows.size() {
+            bind row = rows[index];
+            index = index + 1;
+            bind number = whole(row["number"]);
+            fate number < 0 { flow; }
+            fate matches(row["sub"], "false") {
+                fate matches(row["dub"], "false") { flow; }
+            }
+            mark metadata: Maybe<Text>;
+            episodes[episodes.size()] = ~Episode with {
+                episodeLink: id + "/copy?ep=" + number.to_text(),
+                episodeNumber: number, episodeTitle: row["title"],
+                thumbnail: image(row["thumbnail"]), hasDub: matches(row["dub"], "true"),
+                isFiller: matches(row["isFiller"], "true"), metadata: metadata
+            };
+        }
+    }
+    release episodes;
+}
+
+// Preserve the original URL encoding when forwarding the player ticket.
+spell ticket(player: Maybe<Text>):: Text {
+    fate player manifests {
+        bind url = player!;
+        mark key = "";
+        mark value = "";
+        mark i = 0;
+        while i < url.size() {
+            bind c = url.extract(i);
+            i = i + 1;
+            fate c == "#" { sever; }
+            fate c == "?" { key = ""; flow; }
+            fate c == "&" {
+                fate key == "t=" { sever; }
+                key = "";
+                flow;
+            }
+            fate key == "t=" { value = value + c; }
+            divert { key = key + c; }
+        }
+        release value;
+    }
+    release "";
+}
+
+spell englishTrack(tracks: Maybe<Text>, dubbed: Truth):: Maybe<Text> {
+    mark fallback: Maybe<Text>;
+    fate tracks manifests {
+        bind rows = jsonRows(tracks!);
+        mark index = 0;
+        while index < rows.size() {
+            bind track = rows[index];
+            index = index + 1;
+            fate !matches(track["srclang"], "en") { flow; }
+            bind url = track["url"];
+            fate url manifests {
+                fate !(fallback manifests) { fallback = url!; }
+                bind label = track["label"];
+                fate label manifests {
+                    fate label!.contains("CC") == dubbed { release url; }
+                }
+            }
+        }
+    }
+    release fallback;
+}
+
+long spell getStreams(episodeId: Text, dub: Truth, metadata: Maybe<Text>):: Deck<VideoStream> {
+    bind streams: Deck<VideoStream> = [];
+    mark lang = "sub";
+    fate dub { lang = "dub"; }
+    bind player = bide fetch(api + "beta-server/" + episodeId + "&lang=" + lang);
+    bind token = ticket(player["player"]);
+    fate token.is_empty() { release streams; }
+    bind session = bide fetch("https://embed.settlar.io/api/embed/session?t=" + token + "&pack=max");
+    fate !matches(session["kind"], "hls") { release streams; }
+    bind source = session["source"];
+    fate source manifests {
+        fate source!.size() <= 8 { release streams; }
+        bind scheme = "https://";
+        mark i = 0;
+        while i < scheme.size() {
+            fate source!.extract(i) != scheme.extract(i) { release streams; }
+            i = i + 1;
+        }
+        mark dubbed = dub;
+        bind audio = session["audioLang"];
+        fate audio manifests { dubbed = audio! == "en"; }
+        bind subtitle = englishTrack(session["subtitles"], dubbed);
+        mark format: Maybe<Text>;
+        fate subtitle manifests { format = "vtt"; }
+        streams[0] = ~VideoStream with {
+            quality: "multi-quality", url: source!, server: providerName(), backup: false,
+            dub: dubbed, subtitle: subtitle, subtitleFormat: format, customHeaders: vault {}
+        };
+    }
+    release streams;
+}
+
+long spell getDownloadSources(episodeId: Text, dub: Truth, metadata: Maybe<Text>):: Deck<VideoStream> {
+    release bide getStreams(episodeId, dub, metadata);
+}
