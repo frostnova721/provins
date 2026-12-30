@@ -4,7 +4,10 @@ tether provins.models;
 
 bind site = "https://anipm.pk/";
 bind api = site + "api/anime/";
-bind headers = vault { "Accept": "application/json" };
+bind headers = vault { 
+    "Accept": "application/json",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)"
+};
 
 spell providerName():: Text { release "AniPm"; }
 
