@@ -3,7 +3,7 @@ tether provins.html;
 tether provins.json;
 tether provins.models;
 
-bind base = "https://anizone.to/";
+bind base = "https://anizone.st/";
 
 spell providerName():: Text { release "AniZone"; }
 
